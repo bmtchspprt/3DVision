@@ -190,6 +190,11 @@
   };
 
   AlgoErrorEstimation.prototype.CalcErrorEstimationFast = function (isRectange, martixSize, RadiusX, RadiusY, numberOfBadBalls, GoodBalls, BadBalls, Filling_x, Filling_y) {
+    /* float parameters in 3D Vision (see matrix.js float note) */
+    RadiusX = Math.fround(RadiusX);
+    RadiusY = Math.fround(RadiusY);
+    Filling_x = Math.fround(Filling_x);
+    Filling_y = Math.fround(Filling_y);
     this.martix_size = martixSize;
     var list;
     list = [];
@@ -213,7 +218,7 @@
     if (isRectange) {
       diameter = -1;
     }
-    AlgoErrorEstimation.CalcErrorEstimation(diameter, RadiusX * 2, RadiusY * 2, numberOfBadBalls, list, list2, Filling_x, Filling_y, 1, false, false, false, 100);
+    AlgoErrorEstimation.CalcErrorEstimation(diameter, Math.fround(RadiusX * 2), Math.fround(RadiusY * 2), numberOfBadBalls, list, list2, Filling_x, Filling_y, 1, false, false, false, 100);
     for (var j = 0; j < list2.length; j++) {
       ballOfFloat = list2[j];
       if (ballOfFloat.Radius <= 0) {
@@ -233,6 +238,12 @@
     if (PrintInitialAndFinalMatrix === undefined) PrintInitialAndFinalMatrix = false;
     if (frequency === undefined) frequency = 100;
 
+    var f = Math.fround; /* float parameters and locals in 3D Vision (see matrix.js float note) */
+    Diameter = f(Diameter);
+    sizeX = f(sizeX);
+    sizeY = f(sizeY);
+    nextX = f(nextX);
+    nextY = f(nextY);
     var num;
     num = 0.0;
     if (Diameter > 0) {
@@ -244,9 +255,9 @@
       return;
     }
     var num2;
-    num2 = Defs.Rezolution / Math.max(sizeX, sizeY);
+    num2 = f(f(Defs.Rezolution) / f(Math.max(sizeX, sizeY)));
     var matrix;
-    matrix = new Matrix((num2 * sizeX) | 0, (num2 * sizeY) | 0);
+    matrix = new Matrix(Math.trunc(num2 * sizeX), Math.trunc(num2 * sizeY));
     if (Diameter >= 0) {
       matrix.is_round = true;
     } else {
@@ -276,7 +287,7 @@
       for (j = 0; j < BallsList.length; j++) {
         item2 = BallsList[j];
         conv = matrix.ConvertBack(num2, sizeX, sizeY, item2.CenterX, item2.CenterY);
-        matrix.blacken_cycle(conv.i, conv.j, (item2.Radius * num2) | 0);
+        matrix.blacken_cycle(conv.i, conv.j, Math.trunc(item2.Radius * num2));
       }
       if (PrintInitialAndFinalMatrix) {
         matrix.print_matrix(-1, -1);
@@ -285,11 +296,11 @@
         noop(i + " out of " + times);
       }
       k = 0;
-      R = matrix.new_get_max_cycle(nextX, nextY, sizeX, sizeY, matrix.is_round, BallsList);
+      R = f(matrix.new_get_max_cycle(nextX, nextY, sizeX, sizeY, matrix.is_round, BallsList));
       if (R >= 0) {
         item = new BallOfFloat(nextX, nextY, R);
         conv = matrix.ConvertBack(num2, sizeX, sizeY, item.CenterX, item.CenterY);
-        matrix.blacken_cycle(conv.i, conv.j, (item.Radius * num2) | 0);
+        matrix.blacken_cycle(conv.i, conv.j, Math.trunc(item.Radius * num2));
         k++;
       } else {
         item = new BallOfFloat(nextX, nextY, -1);
@@ -304,7 +315,7 @@
         } else {
           item = new BallOfFloat(cycleOut.Px, cycleOut.Py, R);
           conv = matrix.ConvertBack(num2, sizeX, sizeY, item.CenterX, item.CenterY);
-          matrix.blacken_cycle(conv.i, conv.j, (item.Radius * num2) | 0);
+          matrix.blacken_cycle(conv.i, conv.j, Math.trunc(item.Radius * num2));
         }
         BallsList.push(item);
       }

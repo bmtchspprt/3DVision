@@ -331,9 +331,9 @@
           noop("error");
           noop(num4 + "," + num);
         }
-        ballOfFloat.CenterX = tempPx;
-        ballOfFloat.CenterY = tempPy;
-        ballOfFloat.Radius = num;
+        ballOfFloat.CenterX = Math.fround(tempPx);
+        ballOfFloat.CenterY = Math.fround(tempPy);
+        ballOfFloat.Radius = Math.fround(num);
         Balls.push(ballOfFloat);
         break;
       }
@@ -408,9 +408,19 @@
     out.Py = num3;
   };
 
+  /*
+   * 3D Vision float rules (bad-ball packing). The real app is a 32-bit program: every value it stores
+   * in a float variable, field, argument or out parameter is rounded to single precision, while the
+   * arithmetic in between runs at double precision. f() marks each such store. Do not remove: without
+   * it, mirror-image ties in the bad-ball search break the other way and placements drift.
+   */
+  var f = Math.fround;
+
   Matrix.prototype.new_get_max_free_cycle_in_matrix = function (SizeX, SizeY, IsRound, Rezolution, PrevBalls, out) {
+    SizeX = f(SizeX);
+    SizeY = f(SizeY);
     var num;
-    num = Rezolution / Math.max(SizeX, SizeY);
+    num = f(f(Rezolution) / f(Math.max(SizeX, SizeY)));
     var num2;
     num2 = this.find_next_power_of_two() + 1;
     if (num2 > 130) {
@@ -425,12 +435,12 @@
     Defs.Helper.blacken_all();
     var num4, tempPx, i, j, k, l, num3;
     if (IsRound) {
-      num3 = SizeX * SizeX / 4;
+      num3 = f(SizeX * SizeX / 4);
       for (i = 0; i < this.lenY; i++) {
-        num4 = (i + 0) / num - SizeY / 2;
-        num4 *= num4;
+        num4 = f((f(i) + 0) / num - SizeY / 2);
+        num4 = f(num4 * num4);
         for (j = 0; j < this.lenX; j++) {
-          tempPx = (j + 0) / num - SizeX / 2;
+          tempPx = f((f(j) + 0) / num - SizeX / 2);
           if (tempPx * tempPx + num4 < num3) {
             Defs.Helper.whiten(j, i);
           }
@@ -451,17 +461,17 @@
     var m, n, num6, num7, num8, num9, PrevBall, conv;
     while (num5 > 1) {
       for (m = 0; m < num2; m += num5) {
-        num4 = (m + 0) / num - SizeY / 2;
+        num4 = f((f(m) + 0) / num - SizeY / 2);
         for (n = 0; n < num2; n += num5) {
           if (Defs.Helper.is_free(n, m)) {
-            tempPx = (n + 0) / num - SizeX / 2;
-            num6 = this.new_get_max_cycle(tempPx, num4, SizeX, SizeY, IsRound, PrevBalls);
+            tempPx = f((f(n) + 0) / num - SizeX / 2);
+            num6 = f(this.new_get_max_cycle(tempPx, num4, SizeX, SizeY, IsRound, PrevBalls));
             if (num6 > R) {
-              R = num6;
-              Px = tempPx;
-              Py = num4;
+              R = f(num6);
+              Px = f(tempPx);
+              Py = f(num4);
             } else {
-              Defs.Helper.blacken_cycle(n, m, (num * (R - num6)) | 0);
+              Defs.Helper.blacken_cycle(n, m, Math.trunc(num * (R - num6)));
             }
             Defs.Helper.blacken(n, m);
           }
@@ -477,11 +487,13 @@
         conv = this.ConvertMeasures(num, SizeX, SizeY, num8, num7);
         tempPx = conv.tempPx;
         num4 = conv.tempPy;
-        num6 = (IsRound ? (SizeX / 2 - this.Length(tempPx, num4)) : Math.min(Math.min(tempPx + SizeX / 2, SizeX / 2 - tempPx), Math.min(num4 + SizeY / 2, SizeY / 2 - num4)));
+        num6 = f(IsRound
+          ? (SizeX / 2 - this.Length(tempPx, num4))
+          : Math.min(Math.min(f(tempPx + SizeX / 2), f(SizeX / 2 - tempPx)), Math.min(f(num4 + SizeY / 2), f(SizeY / 2 - num4))));
         for (var bi = 0; bi < PrevBalls.length; bi++) {
           PrevBall = PrevBalls[bi];
           if (!(PrevBall.Radius < 0)) {
-            num9 = this.Length(tempPx - PrevBall.CenterX, num4 - PrevBall.CenterY) - PrevBall.Radius;
+            num9 = f(this.Length(tempPx - PrevBall.CenterX, num4 - PrevBall.CenterY) - PrevBall.Radius);
             if (num9 < num6) {
               num6 = num9;
             }
@@ -491,9 +503,9 @@
           }
         }
         if (num6 > R) {
-          R = num6;
-          Px = tempPx;
-          Py = num4;
+          R = f(num6);
+          Px = f(tempPx);
+          Py = f(num4);
         }
       }
     }
@@ -503,17 +515,23 @@
   };
 
   Matrix.prototype.new_get_max_cycle = function (Px, Py, SizeX, SizeY, IsRound, PrevBalls) {
+    Px = f(Px);
+    Py = f(Py);
+    SizeX = f(SizeX);
+    SizeY = f(SizeY);
     var num;
-    num = (IsRound ? (SizeX / 2 - this.Length(Px, Py)) : Math.min(Math.min(Px + SizeX / 2, SizeX / 2 - Px), Math.min(Py + SizeY / 2, SizeY / 2 - Py)));
+    num = f(IsRound
+      ? (SizeX / 2 - this.Length(Px, Py))
+      : Math.min(Math.min(f(Px + SizeX / 2), f(SizeX / 2 - Px)), Math.min(f(Py + SizeY / 2), f(SizeY / 2 - Py))));
     var PrevBall, num2, num3, bi;
     for (bi = 0; bi < PrevBalls.length; bi++) {
       PrevBall = PrevBalls[bi];
       if (!(PrevBall.Radius < 0)) {
-        num2 = num + PrevBall.Radius;
-        num2 *= num2;
-        num3 = (Px - PrevBall.CenterX) * (Px - PrevBall.CenterX) + (Py - PrevBall.CenterY) * (Py - PrevBall.CenterY);
+        num2 = f(num + PrevBall.Radius);
+        num2 = f(num2 * num2);
+        num3 = f((Px - PrevBall.CenterX) * (Px - PrevBall.CenterX) + (Py - PrevBall.CenterY) * (Py - PrevBall.CenterY));
         if (num3 < num2) {
-          num = Math.sqrt(num3) - PrevBall.Radius;
+          num = f(f(Math.sqrt(num3)) - PrevBall.Radius);
         }
         if (num < 0) {
           break;
@@ -532,32 +550,43 @@
     return num;
   };
 
+  /* Float arguments and out parameters: rounded to single precision (see note above). */
   Matrix.prototype.ConvertMeasures = function (Ratio, SizeX, SizeY, i, j) {
+    Ratio = f(Ratio);
+    SizeX = f(SizeX);
+    SizeY = f(SizeY);
     var tempPx, tempPy;
     if (Ratio <= 0) {
       tempPx = 0;
       tempPy = 0;
     } else {
-      tempPx = (i + 0) / Ratio - SizeX / 2;
-      tempPy = (j + 0) / Ratio - SizeY / 2;
+      tempPx = f((f(i) + 0) / Ratio - SizeX / 2);
+      tempPy = f((f(j) + 0) / Ratio - SizeY / 2);
     }
     return { tempPx: tempPx, tempPy: tempPy };
   };
 
   Matrix.prototype.ConvertBack = function (Ratio, SizeX, SizeY, Px, Py) {
+    Ratio = f(Ratio);
+    SizeX = f(SizeX);
+    SizeY = f(SizeY);
+    Px = f(Px);
+    Py = f(Py);
     var i, j;
     if (Ratio <= 0) {
       i = 0;
       j = 0;
     } else {
-      i = ((Px + SizeX / 2) * Ratio - 0) | 0;
-      j = ((Py + SizeY / 2) * Ratio - 0) | 0;
+      i = Math.trunc((Px + SizeX / 2) * Ratio - 0);
+      j = Math.trunc((Py + SizeY / 2) * Ratio - 0);
     }
     return { i: i, j: j };
   };
 
   Matrix.prototype.Length = function (x, y) {
-    return Math.sqrt(x * x + y * y);
+    x = f(x);
+    y = f(y);
+    return f(Math.sqrt(x * x + y * y));
   };
 
   root.Matrix = Matrix;

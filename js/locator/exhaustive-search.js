@@ -104,14 +104,27 @@
     p.measYStart = (0.0 - p.widthY) / 2.0 + p.meshSizeYHalf / 2.0;
     p.measXEnd = p.widthX / 2.0 - p.meshSizeXHalf / 2.0;
     p.measYEnd = p.widthY / 2.0 - p.meshSizeYHalf / 2.0;
+    /*
+     * 3D Vision walks the mesh with `for (x = start; x <= end; x += cell)`. Keep that exactly: the
+     * accumulated coordinates are what it scores, and when rounding overshoots `end` it visits one
+     * fewer row/column than numDiv (many diameters, and many fine passes). Do not "fix" this to
+     * start + i * cell — the guide would then try positions 3D Vision never tries.
+     */
+    var xs = [];
+    var ys = [];
+    var x, y;
+    for (x = p.measXStart; x <= p.measXEnd; x += p.meshSizeXHalf) xs.push(x);
+    for (y = p.measYStart; y <= p.measYEnd; y += p.meshSizeYHalf) ys.push(y);
+    p.meshXs = xs;
+    p.meshYs = ys;
   };
 
-  /* Locator mesh is numDiv × numDiv cells. Index the cells; do not accumulate float += . */
+  /* Cell coordinate as 3D Vision visits it; cells it never reaches are far outside (always illegal). */
   ExhaustiveSearchExe.prototype._meshX = function (p, i) {
-    return p.measXStart + i * p.meshSizeXHalf;
+    return i < p.meshXs.length ? p.meshXs[i] : 1e9;
   };
   ExhaustiveSearchExe.prototype._meshY = function (p, i) {
-    return p.measYStart + i * p.meshSizeYHalf;
+    return i < p.meshYs.length ? p.meshYs[i] : 1e9;
   };
 
   ExhaustiveSearchExe.prototype.ValidateScannersLocationColor = function (
@@ -748,8 +761,8 @@
       for (iy = 0; iy < numDiv; iy++) {
         if (!grid[ix][iy]) continue;
         pts.push({
-          x: p.measXStart + ix * p.meshSizeXHalf,
-          y: p.measYStart + iy * p.meshSizeYHalf
+          x: exe._meshX(p, ix),
+          y: exe._meshY(p, iy)
         });
       }
     }
