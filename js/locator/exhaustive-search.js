@@ -39,6 +39,14 @@
     this.NumberOfBadBallsAccurate = D.NumberOfBadBallsAccurate || C.NumberOfBadBallsAccurate || 50;
     this.NumberOfBadBallsFast = D.NumberOfBadBallsFast || C.NumberOfBadBallsFast || 12;
     this.allExhaustiveSearchSteps = true;
+    /*
+     * Multi-core split. Every candidate that survives the position-only skips gets an ordinal in search
+     * order (identical in every worker, since those skips never depend on scores). A part scores only
+     * ordinals with ordinal % parts === part. bestKey = ordinal of this part's best, for merging.
+     */
+    this.workFilter = null;
+    this.candidateOrdinal = 0;
+    this.bestKey = null;
     this.exhaustiveSearchStopByUser = false;
     this.calculateAllRows = false;
     this.calculatePerformance = false;
@@ -237,6 +245,7 @@
     centerPointShiftX, centerPointShiftY, p, state
   ) {
     var result = false;
+    var wf = this.workFilter;
     var errorEstimMaxHeightMeter = this.errorEstimMaxHeightMeter;
     var num = -1;
     var num2 = -1;
@@ -269,6 +278,9 @@
           num8 = Math.pow(xScanner2 - num5, 2.0) + Math.pow(yScanner2 - num7, 2.0);
           if (num8 < minDistanceBetweenScannersPower2) break;
         }
+        /* After every position-only skip above, so ordinals (and pruning) match in every part. */
+        var ordinal = this.candidateOrdinal++;
+        if (wf && ordinal % wf.parts !== wf.part) continue;
         state.numCumulativeCalc++;
         this.MatrixExhaustiveSearchFillCurrentScanner(errorEstimBestResult, num5, num7);
         var device = this.deviceInWork;
@@ -303,6 +315,7 @@
         if (!flag) {
           if (num10 < state.maxErrorTotal) {
             result = true;
+            this.bestKey = [ordinal];
             errorEstimBestResult.indexXBestResult = num;
             errorEstimBestResult.indexYBestResult = num2;
             errorEstimBestResult.BestScannerPositionX = num5;
@@ -471,7 +484,11 @@
     }
   };
 
-  ExhaustiveSearchExe.prototype.MatrixExhaustiveSearch = function (p) {
+  /*
+   * Calculate body. A generator so the two hunt passes (rough, fine) can run here or on a worker pool:
+   * each pass is yielded as a phase; the driver runs it and fills list6 / state before resuming.
+   */
+  ExhaustiveSearchExe.prototype.MatrixExhaustiveSearchSteps = function* (p) {
     var ErrorEstimationCal = NS.ErrorEstimationCal;
     this.errorEstimationCal.ClearSearchRadiusList();
     var device = p.deviceInWork;
@@ -533,10 +550,7 @@
     state.maxErrorTotal = Number.MAX_VALUE;
     state.maxErrorIndex = -1;
 
-    this.MatrixExhaustiveSearchAllScanners(
-      list5, minDistanceBetweenScannersPower, sbGeneralExceptionByAlgorithm,
-      list6, list3, list4, p, state
-    );
+    yield { list5: list5, minDist: minDistanceBetweenScannersPower, sb: sbGeneralExceptionByAlgorithm, list6: list6, list3: list3, list4: list4, p: p, state: state };
 
     /* Apply rough best to device */
     var roughBest = [];
@@ -596,10 +610,7 @@
       this.errorEstimationCal.numCalculationRowsExecuted = 0;
       this.PrepareNumberOfBadBalls(false);
       this.errorEstimationCal.PrepareNewCalculationInsideCalculationLoop();
-      this.MatrixExhaustiveSearchAllScanners(
-        list5, minDistanceBetweenScannersPower, sbGeneralExceptionByAlgorithm,
-        list6, list3, list4, p, state
-      );
+      yield { list5: list5, minDist: minDistanceBetweenScannersPower, sb: sbGeneralExceptionByAlgorithm, list6: list6, list3: list3, list4: list4, p: p, state: state };
       if (roughMaxError < state.maxErrorTotal) {
         for (i = 0; i < roughBest.length; i++) {
           device.ScannerDevicePoints[i].X = roughBest[i].X;
@@ -632,6 +643,98 @@
     return { maxError: maxError, bestResults: list6, numCalc: state.numCumulativeCalc };
   };
 
+  /* Single-thread driver: run every phase here (same as before the split). */
+  ExhaustiveSearchExe.prototype.MatrixExhaustiveSearch = function (p) {
+    var it = this.MatrixExhaustiveSearchSteps(p);
+    var step = it.next();
+    while (!step.done) {
+      var ph = step.value;
+      this.MatrixExhaustiveSearchAllScanners(ph.list5, ph.minDist, ph.sb, ph.list6, ph.list3, ph.list4, ph.p, ph.state);
+      step = it.next();
+    }
+    return step.value;
+  };
+
+  /* Pool driver: each phase goes to runPhase(spec) -> Promise<merged result>, then is applied here. */
+  ExhaustiveSearchExe.prototype.MatrixExhaustiveSearchAsync = async function (p, runPhase) {
+    var it = this.MatrixExhaustiveSearchSteps(p);
+    var step = it.next();
+    while (!step.done) {
+      var ph = step.value;
+      var merged = await runPhase(serializePhase(ph));
+      applyPhaseResult(ph, merged);
+      step = it.next();
+    }
+    return step.value;
+  };
+
+  /* Plain-data copy of a phase for a worker. p minus deviceInWork; grids as plain arrays. */
+  function serializePhase(ph) {
+    var pc = {};
+    var k;
+    for (k in ph.p) {
+      if (Object.prototype.hasOwnProperty.call(ph.p, k) && k !== "deviceInWork") pc[k] = ph.p[k];
+    }
+    var dev = ph.p.deviceInWork;
+    return {
+      p: pc,
+      list5: ph.list5,
+      list3: ph.list3.slice(),
+      list4: ph.list4.slice(),
+      minDist: ph.minDist,
+      threshold: ph.state.maxErrorTotal,
+      maxErrorIndex: ph.state.maxErrorIndex,
+      numCalc: ph.state.numCalc,
+      bestsInit: ph.list6.map(function (b) {
+        return { X: b.BestScannerPositionX, Y: b.BestScannerPositionY, Z: b.BestScannerPositionZ };
+      }),
+      devicePositions: dev.Scanners.map(function (s) {
+        return { X: s.ScannerPositionX, Y: s.ScannerPositionY, Z: s.ScannerPositionZ };
+      })
+    };
+  }
+
+  /* What the single-thread run would have left in list6 / state after this phase. */
+  function applyPhaseResult(ph, merged) {
+    ph.state.numCumulativeCalc += merged.numCumulativeCalc || 0;
+    if (!merged.improved) return;
+    var i;
+    for (i = 0; i < ph.list6.length; i++) {
+      ph.list6[i].BestScannerPositionX = merged.bests[i].X;
+      ph.list6[i].BestScannerPositionY = merged.bests[i].Y;
+      ph.list6[i].BestScannerPositionZ = merged.bests[i].Z;
+    }
+    ph.state.maxErrorTotal = merged.score;
+    ph.state.maxErrorIndex = merged.maxErrorIndex;
+  }
+
+  /*
+   * Merge split results. The single-thread hunt keeps the FIRST candidate (search order) that reaches
+   * the lowest score (strict <). Each part reports its own first-lowest; the winner is the lowest
+   * score, ties to the earliest loop-index key. Same answer as one thread.
+   */
+  function compareKeys(a, b) {
+    var i;
+    for (i = 0; i < Math.min(a.length, b.length); i++) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return a.length - b.length;
+  }
+
+  function mergePhaseResults(results) {
+    var best = null;
+    var calcs = 0;
+    var i, r;
+    for (i = 0; i < results.length; i++) {
+      r = results[i];
+      calcs += r.numCumulativeCalc || 0;
+      if (!r.improved) continue;
+      if (!best || r.score < best.score || (r.score === best.score && compareKeys(r.key, best.key) < 0)) best = r;
+    }
+    if (!best) return { improved: false, numCumulativeCalc: calcs };
+    return { improved: true, score: best.score, key: best.key, bests: best.bests, maxErrorIndex: best.maxErrorIndex, numCumulativeCalc: calcs };
+  }
+
   /**
    * @param {object} opts
    * @param {object} opts.vessel - thin vessel or full device VesselInWork
@@ -643,7 +746,8 @@
    * @param {object} [opts.device] - prebuilt device
    * @returns {{ scanners:[{x,y,z}], maxError:number }}
    */
-  function runExhaustiveSearch(opts) {
+  /* Device, error estimation and search objects for one Calculate (also rebuilt inside pool workers). */
+  function buildSearchContext(opts) {
     opts = opts || {};
     var numScanners = opts.numScanners || 1;
     var device = opts.device;
@@ -714,8 +818,11 @@
     };
     p.numDivY = p.numDivX;
     exe.MatrixExhaustiveSearchDimensions(p);
-    var result = exe.MatrixExhaustiveSearch(p);
+    return { device: device, exe: exe, p: p, numScanners: numScanners };
+  }
 
+  function searchResult(ctx, result) {
+    var device = ctx.device;
     var scanners = [];
     for (var si = 0; si < device.Scanners.length; si++) {
       scanners.push({
@@ -724,10 +831,101 @@
         z: device.Scanners[si].ScannerPositionZ
       });
     }
-    if (numScanners >= 2 && NS.scannersAreStacked && NS.scannersAreStacked(scanners)) {
+    if (ctx.numScanners >= 2 && NS.scannersAreStacked && NS.scannersAreStacked(scanners)) {
       throw new Error("No legal mount locations for this vessel size");
     }
     return { scanners: scanners, maxError: result.maxError, numCalc: result.numCalc };
+  }
+
+  function runExhaustiveSearch(opts) {
+    var ctx = buildSearchContext(opts || {});
+    return searchResult(ctx, ctx.exe.MatrixExhaustiveSearch(ctx.p));
+  }
+
+  /* Same Calculate, with each hunt pass handed to runPhase(spec) (worker pool). */
+  async function runExhaustiveSearchAsync(opts, runPhase) {
+    opts = opts || {};
+    var ctx = buildSearchContext(opts);
+    /* Plain data a worker needs to rebuild the same device (vessel must be the raw wizard numbers). */
+    var setup = {
+      vessel: opts.vessel,
+      fillPoints: opts.fillPoints || [],
+      emptyPoints: opts.emptyPoints || [],
+      numScanners: ctx.numScanners,
+      allSteps: opts.allSteps !== false,
+      calculateAllRows: opts.calculateAllRows === true
+    };
+    return searchResult(ctx, await ctx.exe.MatrixExhaustiveSearchAsync(ctx.p, function (spec) {
+      return runPhase(spec, setup, opts.onProgress || null);
+    }));
+  }
+
+  /*
+   * Worker side: run one part of one hunt pass. setup = the Calculate options (vessel, fills,
+   * numScanners, ...); spec = serializePhase output. Returns the first-lowest candidate of this part.
+   */
+  var phaseCtxCache = { key: null, ctx: null };
+  function runSearchPhase(setup, spec, part, parts, hooks) {
+    hooks = hooks || {};
+    var key = JSON.stringify(setup);
+    if (phaseCtxCache.key !== key) {
+      phaseCtxCache.key = key;
+      phaseCtxCache.ctx = buildSearchContext(setup);
+    }
+    var ctx = phaseCtxCache.ctx;
+    var device = ctx.device;
+    var exe = ctx.exe;
+    var p = {};
+    var k, i;
+    for (k in spec.p) {
+      if (Object.prototype.hasOwnProperty.call(spec.p, k)) p[k] = spec.p[k];
+    }
+    p.deviceInWork = device;
+    for (i = 0; i < device.Scanners.length; i++) {
+      var dp = spec.devicePositions[i];
+      device.Scanners[i].ScannerPositionX = dp.X;
+      device.Scanners[i].ScannerPositionY = dp.Y;
+      device.Scanners[i].ScannerPositionZ = dp.Z;
+      device.ScannerDevicePoints[i].X = dp.X;
+      device.ScannerDevicePoints[i].Y = dp.Y;
+      device.ScannerDevicePoints[i].Z = dp.Z;
+    }
+    var list6 = [];
+    for (i = 0; i < device.Scanners.length; i++) {
+      var b = new ErrorEstimBestResult();
+      b.ScannerGeom = device.Scanners[i];
+      b.DevicePoint = device.ScannerDevicePoints[i];
+      b.BestScannerPositionX = spec.bestsInit[i].X;
+      b.BestScannerPositionY = spec.bestsInit[i].Y;
+      b.BestScannerPositionZ = spec.bestsInit[i].Z;
+      list6.push(b);
+    }
+    var state = {
+      numCalc: spec.numCalc,
+      numCumulativeCalc: 0,
+      maxErrorTotal: spec.threshold,
+      maxErrorIndex: spec.maxErrorIndex
+    };
+    exe.errorEstimationCal.SearchRadiusList.length = 0;
+    exe.PrepareNumberOfBadBalls(false);
+    exe.errorEstimationCal.PrepareNewCalculationInsideCalculationLoop();
+    exe.onProgress = hooks.onProgress || null;
+    exe.shouldCancel = hooks.shouldCancel || null;
+    exe.workFilter = parts > 1 ? { part: part, parts: parts } : null;
+    exe.candidateOrdinal = 0;
+    exe.bestKey = null;
+    exe.MatrixExhaustiveSearchAllScanners(spec.list5, spec.minDist, [], list6, spec.list3, spec.list4, p, state);
+    exe.workFilter = null;
+    return {
+      improved: exe.bestKey !== null,
+      score: state.maxErrorTotal,
+      key: exe.bestKey,
+      maxErrorIndex: state.maxErrorIndex,
+      numCumulativeCalc: state.numCumulativeCalc,
+      bests: list6.map(function (r) {
+        return { X: r.BestScannerPositionX, Y: r.BestScannerPositionY, Z: r.BestScannerPositionZ };
+      })
+    };
   }
 
   /**
@@ -821,6 +1019,9 @@
   NS.ExhaustiveSearchExe = ExhaustiveSearchExe;
   NS.ErrorEstimBestResult = ErrorEstimBestResult;
   NS.runExhaustiveSearch = runExhaustiveSearch;
+  NS.runExhaustiveSearchAsync = runExhaustiveSearchAsync;
+  NS.runSearchPhase = runSearchPhase;
+  NS.mergePhaseResults = mergePhaseResults;
   NS.maxSupportedScanners = maxSupportedScanners;
   NS.legalMountPack = legalMountPack;
 })(typeof self !== "undefined" ? self : (typeof globalThis !== "undefined" ? globalThis : this));

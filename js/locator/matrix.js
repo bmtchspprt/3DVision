@@ -5,15 +5,12 @@
 
   function noop() {}
 
+  /* Rows are byte arrays (0 = white, 1 = black). Cells are only ever tested for truthiness. */
   function createValueGrid() {
     var Value = new Array(130);
-    var i, j, row;
+    var i;
     for (i = 0; i < 130; i++) {
-      row = new Array(130);
-      for (j = 0; j < 130; j++) {
-        row[j] = false;
-      }
-      Value[i] = row;
+      Value[i] = new Uint8Array(130);
     }
     return Value;
   }
@@ -95,21 +92,25 @@
   };
 
   Matrix.prototype.blacken_all = function () {
-    var i, j;
+    var i;
     for (i = 0; i < this.lenY; i++) {
-      for (j = 0; j < this.lenX; j++) {
-        this.Value[i][j] = true;
-      }
+      this.Value[i].fill(1, 0, this.lenX);
     }
   };
 
   Matrix.prototype.whiten_all = function () {
-    var i, j;
+    var i;
     for (i = 0; i < this.lenY; i++) {
-      for (j = 0; j < this.lenX; j++) {
-        this.Value[i][j] = false;
-      }
+      this.Value[i].fill(0, 0, this.lenX);
     }
+  };
+
+  /* Set Value[i][k] for k in [from, to) where (k, i) is_valid — one clipped fill per row. */
+  Matrix.prototype._blackenRun = function (i, from, to) {
+    if (i < 0 || i >= this.lenY) return;
+    if (from < 0) from = 0;
+    if (to > this.lenX) to = this.lenX;
+    if (from < to) this.Value[i].fill(1, from, to);
   };
 
   Matrix.prototype.print_matrix = function (LX, LY) {
@@ -133,7 +134,36 @@
     }
   };
 
+  /*
+   * The cells blackened outside the circle depend only on lenX / lenY, and the call only ever sets
+   * cells (never clears). So record that cell list once per size and replay it: same matrix state,
+   * without redoing the lookups for every bad-ball calculation (~15% of Calculate time).
+   */
+  var outsideCircleCache = {};
+
   Matrix.prototype.blacken_outside_circle = function () {
+    var key = this.lenX + "x" + this.lenY;
+    var cells = outsideCircleCache[key];
+    if (!cells) {
+      cells = this._outsideCircleCells();
+      outsideCircleCache[key] = cells;
+    }
+    var c;
+    for (c = 0; c < cells.length; c += 2) {
+      this.Value[cells[c + 1]][cells[c]] = true;
+    }
+  };
+
+  /* Original 3D Vision loop; returns the blackened cells as [x0, y0, x1, y1, ...] in visit order. */
+  Matrix.prototype._outsideCircleCells = function () {
+    var out = [];
+    Defs.prototype.fill_alternative_len(); /* the loop reads this table; make sure it exists */
+    var self = { blacken: function (x, y) { out.push(x, y); } };
+    this._outsideCircleLoop(self);
+    return out;
+  };
+
+  Matrix.prototype._outsideCircleLoop = function (target) {
     var num, num2, i, j, k, l;
     if (this.lenX >= this.lenY) {
       num = this.lenX / this.lenY;
@@ -141,7 +171,7 @@
       for (i = 0; i < this.lenY; i++) {
         for (j = 0; j < this.lenX; j++) {
           if (Defs.alternative_len[(Math.abs((i + 0) * num - num2 - 0.0)) | 0][(Math.abs(j - num2)) | 0] > num2) {
-            this.blacken(j, i);
+            target.blacken(j, i);
           }
         }
       }
@@ -152,7 +182,7 @@
     for (k = 0; k < this.lenY; k++) {
       for (l = 0; l < this.lenX; l++) {
         if (Defs.alternative_len[(Math.abs(k - num2)) | 0][(Math.abs((l + 0) * num - num2 - 0.0)) | 0] > num2) {
-          this.blacken(l, k);
+          target.blacken(l, k);
         }
       }
     }
@@ -193,15 +223,11 @@
   };
 
   Matrix.prototype.old_blacken_cycle = function (Px, Py, R) {
-    var i, j, k;
+    var i, j;
     for (i = Py - R; i < Py + R + 1; i++) {
       for (j = Px - (Math.sqrt(R * R - ((Py - i) * (Py - i))) | 0) - 2; Defs._DIST(j, i, Px, Py) > R; j++) {
       }
-      for (k = j; k < 2 * Px - j + 1; k++) {
-        if (this.is_valid(k, i)) {
-          this.Value[i][k] = true;
-        }
-      }
+      this._blackenRun(i, j, 2 * Px - j + 1);
     }
     return true;
   };
@@ -210,14 +236,10 @@
     if (R > 9) {
       return this.old_blacken_cycle(Px, Py, R);
     }
-    var i, j, num;
+    var i, sx;
     for (i = Py - R; i < Py + R + 1; i++) {
-      num = Px + Defs.StartX[R][i - Py + R] + 1;
-      for (j = Px - Defs.StartX[R][i - Py + R]; j < num; j++) {
-        if (this.is_valid(j, i)) {
-          this.Value[i][j] = true;
-        }
-      }
+      sx = Defs.StartX[R][i - Py + R];
+      this._blackenRun(i, Px - sx, Px + sx + 1);
     }
     return true;
   };
@@ -416,6 +438,13 @@
    */
   var f = Math.fround;
 
+  /*
+   * Helper starting state (blacken all, whiten the inside of the domain) depends only on these inputs,
+   * so it is cached per key and copied in. Bounded so long sessions do not grow it without limit.
+   */
+  var helperMaskCache = {};
+  var helperMaskCount = 0;
+
   Matrix.prototype.new_get_max_free_cycle_in_matrix = function (SizeX, SizeY, IsRound, Rezolution, PrevBalls, out) {
     SizeX = f(SizeX);
     SizeY = f(SizeY);
@@ -424,76 +453,107 @@
     var num2;
     num2 = this.find_next_power_of_two() + 1;
     if (num2 > 130) {
-      noop("problem, the matrix built is too large - " + this.lenX + "x" + this.lenY + "\n");
+      noop("problem, the matrix built is too large - " + this.lenX + "x" + this.lenY);
       out.Px = -1;
       out.Py = -1;
       out.R = -1;
       return;
     }
-    Defs.Helper.lenX = num2;
-    Defs.Helper.lenY = num2;
-    Defs.Helper.blacken_all();
-    var num4, tempPx, i, j, k, l, num3;
-    if (IsRound) {
-      num3 = f(SizeX * SizeX / 4);
-      for (i = 0; i < this.lenY; i++) {
-        num4 = f((f(i) + 0) / num - SizeY / 2);
-        num4 = f(num4 * num4);
-        for (j = 0; j < this.lenX; j++) {
-          tempPx = f((f(j) + 0) / num - SizeX / 2);
-          if (tempPx * tempPx + num4 < num3) {
-            Defs.Helper.whiten(j, i);
+    var H = Defs.Helper;
+    H.lenX = num2;
+    H.lenY = num2;
+    var hx = SizeX / 2;
+    var hy = SizeY / 2;
+    /* Cell coordinates as 3D Vision computes them: (float)index / num - Size / 2, stored as float. */
+    var cx = new Float64Array(num2);
+    var cy = new Float64Array(num2);
+    var idx;
+    for (idx = 0; idx < num2; idx++) {
+      cx[idx] = f((f(idx) + 0) / num - hx);
+      cy[idx] = f((f(idx) + 0) / num - hy);
+    }
+    var key = SizeX + "|" + SizeY + "|" + num + "|" + (IsRound ? 1 : 0) + "|" + this.lenX + "|" + this.lenY + "|" + num2;
+    var mask = helperMaskCache[key];
+    var i, j;
+    if (!mask) {
+      H.blacken_all();
+      if (IsRound) {
+        var num3 = f(SizeX * SizeX / 4);
+        var rowSq;
+        for (i = 0; i < this.lenY; i++) {
+          rowSq = f(cy[i] * cy[i]);
+          for (j = 0; j < this.lenX; j++) {
+            if (cx[j] * cx[j] + rowSq < num3) {
+              H.Value[i][j] = 0;
+            }
           }
         }
-      }
-    } else {
-      for (k = 0; k < this.lenY; k++) {
-        for (l = 0; l < this.lenX; l++) {
-          Defs.Helper.whiten(l, k);
+      } else {
+        for (i = 0; i < this.lenY; i++) {
+          H.Value[i].fill(0, 0, this.lenX);
         }
       }
+      mask = new Array(num2);
+      for (i = 0; i < num2; i++) mask[i] = H.Value[i].slice(0, num2);
+      if (helperMaskCount > 256) {
+        helperMaskCache = {};
+        helperMaskCount = 0;
+      }
+      helperMaskCache[key] = mask;
+      helperMaskCount++;
+    } else {
+      for (i = 0; i < num2; i++) H.Value[i].set(mask[i]);
     }
+    var Value = H.Value;
     var num5;
     num5 = num2 - 1;
     var R = -1;
     var Px = 0;
     var Py = 0;
-    var m, n, num6, num7, num8, num9, PrevBall, conv;
+    var m, n, num6, num9, PrevBall, tempPx, num4, row, dx, dy;
+    var nBalls = PrevBalls.length;
     while (num5 > 1) {
       for (m = 0; m < num2; m += num5) {
-        num4 = f((f(m) + 0) / num - SizeY / 2);
+        num4 = cy[m];
         for (n = 0; n < num2; n += num5) {
-          if (Defs.Helper.is_free(n, m)) {
-            tempPx = f((f(n) + 0) / num - SizeX / 2);
+          if (!Value[m][n]) {
+            tempPx = cx[n];
             num6 = f(this.new_get_max_cycle(tempPx, num4, SizeX, SizeY, IsRound, PrevBalls));
             if (num6 > R) {
               R = f(num6);
               Px = f(tempPx);
               Py = f(num4);
             } else {
-              Defs.Helper.blacken_cycle(n, m, Math.trunc(num * (R - num6)));
+              H.blacken_cycle(n, m, Math.trunc(num * (R - num6)));
             }
-            Defs.Helper.blacken(n, m);
+            Value[m][n] = 1;
           }
         }
       }
       num5 = (num5 / 2) | 0;
     }
-    for (num7 = 0; num7 < num2; num7++) {
-      for (num8 = 0; num8 < num2; num8++) {
-        if (Defs.Helper.Value[num7][num8]) {
+    /* Fine pass. Length(x, y) = (float)Math.Sqrt(x*x + y*y) with float arguments, inlined. */
+    for (m = 0; m < num2; m++) {
+      row = Value[m];
+      num4 = cy[m];
+      for (n = 0; n < num2; n++) {
+        if (row[n]) {
           continue;
         }
-        conv = this.ConvertMeasures(num, SizeX, SizeY, num8, num7);
-        tempPx = conv.tempPx;
-        num4 = conv.tempPy;
+        tempPx = cx[n];
         num6 = f(IsRound
-          ? (SizeX / 2 - this.Length(tempPx, num4))
-          : Math.min(Math.min(f(tempPx + SizeX / 2), f(SizeX / 2 - tempPx)), Math.min(f(num4 + SizeY / 2), f(SizeY / 2 - num4))));
-        for (var bi = 0; bi < PrevBalls.length; bi++) {
+          ? (hx - f(Math.sqrt(tempPx * tempPx + num4 * num4)))
+          : Math.min(Math.min(f(tempPx + hx), f(hx - tempPx)), Math.min(f(num4 + hy), f(hy - num4))));
+        /* num6 only shrinks in the ball loop, so a cell already at or below R can never win. */
+        if (num6 <= R) {
+          continue;
+        }
+        for (var bi = 0; bi < nBalls; bi++) {
           PrevBall = PrevBalls[bi];
           if (!(PrevBall.Radius < 0)) {
-            num9 = f(this.Length(tempPx - PrevBall.CenterX, num4 - PrevBall.CenterY) - PrevBall.Radius);
+            dx = f(tempPx - PrevBall.CenterX);
+            dy = f(num4 - PrevBall.CenterY);
+            num9 = f(f(Math.sqrt(dx * dx + dy * dy)) - PrevBall.Radius);
             if (num9 < num6) {
               num6 = num9;
             }

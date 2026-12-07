@@ -29,17 +29,29 @@
   Defs.Helper = null;
   Defs.StartX = create2D(21, 21, 0);
 
+  /*
+   * 3D Vision rebuilds these two lookup tables on every bad-ball calculation. Their contents are fixed
+   * (they depend only on the 130 / 10 sizes and nothing else writes them), so build them once.
+   * Same values; this was ~20% of Calculate time.
+   */
+  var altLenReady = false;
+  var startXReady = false;
+
   Defs.prototype.fill_alternative_len = function () {
+    if (altLenReady) return;
     var i, j;
     for (i = 0; i < 130; i++) {
       for (j = 0; j < 130; j++) {
         Defs.alternative_len[i][j] = Math.sqrt(i * i + (j * j));
       }
     }
+    altLenReady = true;
   };
 
   Defs.prototype.init_StartX = function () {
     this.fill_alternative_len();
+    if (startXReady) return;
+    startXReady = true;
     var i, j, k;
     for (i = 0; i < 10; i++) {
       for (j = 0; j < 2 * i + 1; j++) {

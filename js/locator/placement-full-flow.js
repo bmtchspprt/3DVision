@@ -5,12 +5,11 @@
   "use strict";
   var NS = global.LocatorPlacement = global.LocatorPlacement || {};
 
-  /**
-   * @param {object} opts - same as runExhaustiveSearch, plus optional maxErrorStage1/2
-   * @returns {{ scanners:[{x,y,z}], maxError:number, numScanners:number, stages:array }}
+  /*
+   * Flow body as a generator: yields the options for each Calculate stage and receives its result,
+   * so the same flow runs single-threaded (runPlacementFullFlow) or on a worker pool (…Async).
    */
-  function runPlacementFullFlow(opts) {
-    opts = opts || {};
+  function* fullFlowSteps(opts) {
     var D = NS.DEFAULTS || {};
     var C = (global.LocatorAlgo && global.LocatorAlgo.Constants) || {};
     var stage1 = opts.maxErrorStage1 != null ? opts.maxErrorStage1 : (D.maxErrorStage1 || C.maxErrorStage1 || 3.5);
@@ -48,7 +47,7 @@
           };
         }
       })(n);
-      var result = NS.runExhaustiveSearch(runOpts);
+      var result = yield runOpts;
       stages.push({ numScanners: n, maxError: result.maxError, scanners: result.scanners });
       best = {
         scanners: result.scanners,
@@ -64,5 +63,25 @@
     return best || { scanners: [], maxError: NaN, numScanners: 0, stages: stages };
   }
 
+  /**
+   * @param {object} opts - same as runExhaustiveSearch, plus optional maxErrorStage1/2
+   * @returns {{ scanners:[{x,y,z}], maxError:number, numScanners:number, stages:array }}
+   */
+  function runPlacementFullFlow(opts) {
+    var it = fullFlowSteps(opts || {});
+    var step = it.next();
+    while (!step.done) step = it.next(NS.runExhaustiveSearch(step.value));
+    return step.value;
+  }
+
+  /* Same flow; each stage's hunt passes go to runPhase(spec) (see exhaustive-search.js). */
+  async function runPlacementFullFlowAsync(opts, runPhase) {
+    var it = fullFlowSteps(opts || {});
+    var step = it.next();
+    while (!step.done) step = it.next(await NS.runExhaustiveSearchAsync(step.value, runPhase));
+    return step.value;
+  }
+
   NS.runPlacementFullFlow = runPlacementFullFlow;
+  NS.runPlacementFullFlowAsync = runPlacementFullFlowAsync;
 })(typeof self !== "undefined" ? self : (typeof globalThis !== "undefined" ? globalThis : this));
