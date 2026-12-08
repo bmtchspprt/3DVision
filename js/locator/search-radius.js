@@ -51,6 +51,37 @@
     this.IsDebugRun = false;
   }
 
+  /*
+   * These fields are float in 3D Vision: every store rounds to single precision (including +=).
+   * Max error and the hunt compare these values, so double precision breaks near-ties differently.
+   */
+  [
+    "HeightFromFloor",
+    "HeightFromFloorWithUnits",
+    "HeightPercent",
+    "ErrorEstimationVolumeSumNoSymmetry",
+    "ErrorEstimationVolumePercentSumNoSymmetry",
+    "ErrorEstimationVolumeSumSymmetry",
+    "ErrorEstimationVolumePercentSumSymmetry",
+    "ErrorEstimationVolumeSumSymmetryNearWalls",
+    "ErrorEstimationVolumeSumNoSymmetryNearWalls",
+    "ErrorEstimationVolumeSumFinal",
+    "ErrorEstimationVolumePercentSumFinal",
+    "ErrorEstimationVolumePercentSumFinalAlmostFull"
+  ].forEach(function (name) {
+    var slot = "_f_" + name;
+    Object.defineProperty(SearchRadius.prototype, name, {
+      get: function () {
+        return this[slot];
+      },
+      set: function (v) {
+        this[slot] = Math.fround(v);
+      },
+      enumerable: true,
+      configurable: true
+    });
+  });
+
   function createSearchRadius() {
     return new SearchRadius();
   }

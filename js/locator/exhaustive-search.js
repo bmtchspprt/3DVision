@@ -999,8 +999,11 @@
   }
 
   /**
-   * Highest N (1–3) this vessel can host on Locator's multi-scanner grid.
-   * Does not run error estimation. Always at least 1 (guide still offers a single unit).
+   * Highest N (1–3) the Locator can actually calculate for this vessel (vessel in meters, as the
+   * Locator holds it). Does not run error estimation. Always at least 1.
+   *  - 2 scanners: the Locator hunts on the 15 x 15 grid; with no legal pair there it places nothing.
+   *  - 3 scanners: the 13 x 13 grid, and the Locator only gets to 3 by way of 2 (auto flow), so 3
+   *    also requires 2.
    */
   function maxSupportedScanners(opts) {
     opts = opts || {};
@@ -1009,10 +1012,17 @@
       fillPoints: opts.fillPoints || (vessel && vessel.fillPoints),
       emptyPoints: opts.emptyPoints || (vessel && vessel.emptyPoints)
     });
-    var pack = legalMountPack(device, 15);
+    var D = NS.DEFAULTS || {};
+    var C = (global.LocatorAlgo && global.LocatorAlgo.Constants) || {};
+    var grid2 = D.ExhaustiveSearchResolutionRough2ScannersConfig || C.ExhaustiveSearchResolutionRough2Scanners || 15;
+    var grid3 = D.ExhaustiveSearchResolutionRoughConfig || C.ExhaustiveSearchResolutionRough || 13;
+    var pack2 = legalMountPack(device, grid2);
     var max = 1;
-    if (canPlaceN(pack.pts, 2, pack.minDist2)) max = 2;
-    if (canPlaceN(pack.pts, 3, pack.minDist2)) max = 3;
+    if (canPlaceN(pack2.pts, 2, pack2.minDist2)) max = 2;
+    if (max === 2) {
+      var pack3 = legalMountPack(device, grid3);
+      if (canPlaceN(pack3.pts, 3, pack3.minDist2)) max = 3;
+    }
     return max;
   }
 

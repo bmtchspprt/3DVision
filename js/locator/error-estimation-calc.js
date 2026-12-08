@@ -560,6 +560,8 @@
   /* Fix SearchRadius CalcParams alias */
   var _origCreate = createSearchRadius;
   EEC.createSearchRadius = function () {
+    /* Use the SearchRadius class (search-radius.js): its float fields round like 3D Vision. */
+    if (NS.SearchRadius) return new NS.SearchRadius();
     var sr = _origCreate();
     sr.CalcParams = sr.calcParams;
     return sr;

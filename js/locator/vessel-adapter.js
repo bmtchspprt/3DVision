@@ -135,28 +135,50 @@
       return bch + topH * (1 - Math.max(nx, ny));
     }
 
-    if (topShape === ShapeTB.Flat || topShape === "Flat" || topH <= 0) return total;
+    return roofZCylinderLocator(vessel, x, y);
+  }
+
+  /*
+   * Cylinder roof height exactly as 3D Vision computes it (Vessel.AutoCalculateZFromVesselCircular):
+   * single-precision inputs and result. The Locator search scores scanners at this Z, so a double-
+   * precision Z shifts scores by ~1e-7 — enough to break near-ties the other way (9 ft vessel, flat
+   * bottom: (0.87, 2.03) instead of the Locator's (-2.03, 0.87)).
+   */
+  function roofZCylinderLocator(vessel, x, y) {
+    var f = Math.fround;
+    var topShape = vessel.TopShapeType;
+    var botShape = vessel.BottomShapeType;
+    var topFlat = topShape === ShapeTB.Flat || topShape === "Flat" || topShape === 0;
+    var botFlat = botShape === ShapeTB.Flat || botShape === "Flat" || botShape === 0;
+    var topH = f(vessel.TopShapeHeightMeter != null ? vessel.TopShapeHeightMeter : vessel.TopShapeHeight || 0);
+    var cenH = f(vessel.CenterShapeHeightMeter != null ? vessel.CenterShapeHeightMeter : vessel.CenterShapeHeight || 0);
+    var botH = f(vessel.BottomShapeHeightMeter != null ? vessel.BottomShapeHeightMeter : vessel.BottomShapeHeight || 0);
+    /* VesselTotalHeight(): flat top / flat bottom count as 0 */
+    var result = f(f((topFlat ? 0 : topH) + cenH) + (botFlat ? 0 : botH));
+    var num2 = cenH;
+    if (!botFlat) num2 = f(num2 + botH);
+    var num3 = f(vessel.CenterShapeDiameterMeter != null ? vessel.CenterShapeDiameterMeter : vessel.CenterShapeDiameter);
+    var num5 = f(vessel.TopShapeDiameterMeter != null ? vessel.TopShapeDiameterMeter : vessel.TopShapeDiameter || 0);
+    x = f(x);
+    y = f(y);
+    var num6;
+    if (topFlat) return result;
     if (topShape === ShapeTB.Dome || topShape === "Dome") {
-      var dd = (4 * (x * x + y * y)) / (diam * diam);
-      if (dd > 1) dd = 1;
-      return bch + topH * Math.sqrt(Math.max(0, 1 - dd));
+      num6 = f(4 * (x * x + y * y) / (num3 * num3));
+      return f(num2 + topH * f(Math.sqrt(1 - num6)));
     }
-    if (topShape === ShapeTB.Cone || topShape === "Cone" || topShape === ShapeTB.Pyramid || topShape === "Pyramid") {
-      var topDiam = vessel.TopShapeDiameterMeter != null ? vessel.TopShapeDiameterMeter : vessel.TopShapeDiameter;
-      if (topShape === ShapeTB.Pyramid || topShape === "Pyramid") {
-        topDiam = vessel.TopShapeXMeter != null ? vessel.TopShapeXMeter : vessel.TopShapeX;
+    if (topShape === ShapeTB.Cone || topShape === "Cone") {
+      num6 = f(4 * (x * x + y * y) / (num3 * num3));
+      if (num5 < num3) {
+        if (num6 > 1) return result;
+        var num7 = f(num3 * topH / (num3 - num5));
+        var num = f(Math.sqrt(num6));
+        if (num > num5 / num3) return f(num2 + (1 - num) * num7);
+        return f(num2 + topH);
       }
-      if (isNaN(topDiam) || topDiam == null) topDiam = 0;
-      var d = (4 * (x * x + y * y)) / (diam * diam);
-      if (topDiam < diam) {
-        if (d > 1) return bch;
-        var w = (diam * topH) / (diam - topDiam);
-        var zr = Math.sqrt(Math.max(0, d));
-        return zr > topDiam / diam ? bch + (1 - zr) * w : bch + topH;
-      }
-      return total;
+      return result;
     }
-    return total;
+    return result;
   }
 
   function calculateTopConeBaseTan(vessel) {
