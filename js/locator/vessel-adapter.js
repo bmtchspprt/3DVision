@@ -50,6 +50,22 @@
     var bottomX = opts.bottomX != null ? opts.bottomX : bottomD;
     var bottomY = opts.bottomY != null ? opts.bottomY : bottomD;
     var isCube = centerShape === ShapeCenter.Cube || centerShape === "Cube";
+    if (!isCube) {
+      /*
+       * Round vessel: in 3D Vision a shape's X and Diameter are one field (setting either sets both),
+       * and error estimation reads CenterShapeX as the vessel width. The wizard's X/Y boxes are for
+       * rectangular vessels and keep their own (stale) values, so never take them for a cylinder.
+       */
+      centerX = centerD;
+      centerY = centerD;
+      topX = topD;
+      topY = topD;
+      if (bottomShape === ShapeTB.Cone || bottomShape === ShapeTB.Flat || bottomShape === ShapeTB.Dome) {
+        /* (an inverted-cone bottom uses its X / Y boxes as its two diameters: leave those) */
+        bottomX = bottomD;
+        bottomY = bottomD;
+      }
+    }
     var totalHeight = opts.totalHeight != null ? opts.totalHeight : (topH + centerH + bottomH);
 
     var vessel = {
