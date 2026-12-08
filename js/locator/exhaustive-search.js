@@ -805,7 +805,19 @@
     var below = D.ErrorEstimMaxHeightBelowHighestFillingPoint != null
       ? D.ErrorEstimMaxHeightBelowHighestFillingPoint
       : (C.ErrorEstimMaxHeightBelowHighestFillingPoint || 0.5);
-    exe.errorEstimMaxHeightMeter = (device.VesselInWork.TotalHeightMeter || device.VesselInWork.TotalHeight) - below;
+    /*
+     * 3D Vision: error-estimation ceiling = highest fill point's Z - 0.5, where each fill point's Z is the
+     * roof height at that X/Y (stored single-precision). Only with no fill point is it total height - 0.5.
+     * A centre fill under a pointed cone gives the same value; an off-centre fill lowers it and shifts
+     * every height slice.
+     */
+    var topZ = null;
+    var fpi;
+    for (fpi = 0; fpi < device.FillPoints.length; fpi++) {
+      var fz = Math.fround(NS.autoCalculateZFromVesselBottom(device.VesselInWork, device.FillPoints[fpi].X, device.FillPoints[fpi].Y));
+      if (topZ === null || fz > topZ) topZ = fz;
+    }
+    exe.errorEstimMaxHeightMeter = (topZ !== null ? topZ : (device.VesselInWork.TotalHeightMeter || device.VesselInWork.TotalHeight)) - below;
 
     var p = {
       numDivX: exe.NumDivExhaustiveSearch(numScanners),
