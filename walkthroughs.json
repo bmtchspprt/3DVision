@@ -1,0 +1,86 @@
+{
+  "guide": "3D Vision Software Guide",
+  "link": "#walk={id}",
+  "walkthroughs": [
+    {
+      "id": "host",
+      "title": "Host PC: install and vessel setup",
+      "kind": "setup"
+    },
+    {
+      "id": "client",
+      "title": "Client PC: remote viewer",
+      "kind": "setup"
+    },
+    {
+      "id": "vessel",
+      "title": "Already installed: vessel and scanner setup",
+      "kind": "setup"
+    },
+    {
+      "id": "login",
+      "title": "How to log in",
+      "kind": "setup"
+    },
+    {
+      "id": "scanner",
+      "title": "Add a new scanner",
+      "kind": "setup"
+    },
+    {
+      "id": "capture-3d",
+      "title": "3D Capture",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "snr-zero",
+      "title": "SNR Reading is 0",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "sensor-full",
+      "title": "Sensor Reading Full (Wrong Level)",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "reset-after-map",
+      "title": "Sensor Reset After Mapping Clear",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "controller-sleep",
+      "title": "Controller Goes to Sleep",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "auto-beam",
+      "title": "Auto Beam Selection Issues",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "echo-curve",
+      "title": "How to Read the Echo Curve",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "map-false-echo",
+      "title": "Remove a False Echo",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "reset-mapping",
+      "title": "Reset Sensor Mapping",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "wizard-deadzone",
+      "title": "Wizard: Confirm Dimensions & Dead-Zone",
+      "kind": "troubleshooting"
+    },
+    {
+      "id": "ap-review",
+      "title": "Advanced Parameters: Full Review & Upload",
+      "kind": "troubleshooting"
+    }
+  ]
+}
